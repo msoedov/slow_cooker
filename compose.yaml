@@ -1,0 +1,33 @@
+services:
+  slow_cooker:
+    build: .
+    restart: unless-stopped
+    command: ["serve", "-c", "/etc/slow_cooker/slow_cooker.toml"]
+    environment:
+      SLOW_COOKER_TOKEN: ${SLOW_COOKER_TOKEN:?set SLOW_COOKER_TOKEN}
+    volumes:
+      - ./examples/docker.toml:/etc/slow_cooker/slow_cooker.toml:ro
+      - cooker-data:/data
+    expose:
+      - "8666"
+      - "8667"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - slow_cooker
+    environment:
+      SLOW_COOKER_TOKEN: ${SLOW_COOKER_TOKEN:?set SLOW_COOKER_TOKEN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./examples/Caddyfile.docker:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  cooker-data:
+  caddy-data:
+  caddy-config:

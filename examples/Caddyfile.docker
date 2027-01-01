@@ -1,0 +1,36 @@
+# Caddyfile for compose.yaml: the trap and control endpoints are service names.
+(slow_cooker) {
+	route {
+		reverse_proxy slow_cooker:8667 {
+			method GET
+			rewrite /decide
+			header_up X-Forwarded-Method {method}
+			header_up X-Forwarded-Uri {uri}
+			header_up X-Cooker-Token {$SLOW_COOKER_TOKEN}
+			transport http {
+				dial_timeout 200ms
+				response_header_timeout 500ms
+			}
+			@trap status 403
+			handle_response @trap {
+				reverse_proxy slow_cooker:8666 {
+					flush_interval -1
+				}
+			}
+			handle_response {
+				vars slow_cooker_asked yes
+			}
+		}
+		reverse_proxy {args[0]}
+	}
+	# When slow_cooker is down, visitors still reach the app.
+	handle_errors 502 504 {
+		@not_asked not vars slow_cooker_asked yes
+		reverse_proxy @not_asked {args[0]}
+	}
+}
+
+# Replace :80 with your domain and point the app address at your real app.
+:80 {
+	import slow_cooker app:3000
+}

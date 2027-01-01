@@ -36,6 +36,35 @@ curl -N http://127.0.0.1:8666/.env
 ssh -p 2222 deploy@127.0.0.1   # any password works on the 4th try
 ```
 
+## Install
+
+Prebuilt archives for Linux, macOS and Windows (`amd64` and `arm64`) are attached to each tagged [release](https://github.com/msoedov/slow_cooker/releases), together with a `checksums.txt`. Extract the archive and put `slow_cooker` in your `PATH`. Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
+### systemd
+
+`examples/slow_cooker.service` runs the server as an unprivileged user with a read-only filesystem:
+
+```sh
+sudo useradd --system --home /var/lib/slow_cooker --shell /usr/sbin/nologin slow_cooker
+sudo install -d -o slow_cooker -g slow_cooker /var/lib/slow_cooker /etc/slow_cooker
+sudo install -m 0644 slow_cooker.toml /etc/slow_cooker/slow_cooker.toml
+# Set data_dir = "/var/lib/slow_cooker" in /etc/slow_cooker/slow_cooker.toml.
+sudo install -m 0644 examples/slow_cooker.service /etc/systemd/system/slow_cooker.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now slow_cooker
+```
+
+### Docker Compose
+
+`Dockerfile` builds a small non-root image. `compose.yaml` runs it next to Caddy, with the trap and control ports reachable only on the compose network:
+
+```sh
+export SLOW_COOKER_TOKEN=$(openssl rand -hex 32)
+docker compose up -d --build
+```
+
+`examples/docker.toml` is mounted as the config, stores data in the `cooker-data` volume and trusts Docker's private address ranges. Narrow `trusted_proxies` to your compose subnet in production. Point `examples/Caddyfile.docker` at your domain and app service, and add that app service to `compose.yaml`.
+
 ## Caddy
 
 Stock Caddy works, with no plugin. Pick one of two modes.

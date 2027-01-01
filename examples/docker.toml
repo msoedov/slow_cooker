@@ -1,0 +1,24 @@
+# Config used by compose.yaml. Set SLOW_COOKER_TOKEN in the environment.
+listen = "0.0.0.0:8666"
+control = "0.0.0.0:8667"
+token = "${SLOW_COOKER_TOKEN}"
+data_dir = "/data"
+mode = "trap"
+
+# Docker bridge networks use private ranges. Narrow this to your compose subnet in production.
+trusted_proxies = ["127.0.0.0/8", "::1", "172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
+
+[allow]
+path = ["/.well-known/*"]
+
+[tarpit]
+page_time = "15s"
+bytes_per_second = 16
+max_hold = "30m"
+error_rate = 0.3
+max_connections = 2000
+
+[inject]
+headers = true
+body = true
+rate = 0.8

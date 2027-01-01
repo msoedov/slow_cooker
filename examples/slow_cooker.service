@@ -1,0 +1,19 @@
+[Unit]
+Description=slow_cooker honeypot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=slow_cooker
+Group=slow_cooker
+ExecStart=/usr/local/bin/slow_cooker serve -c /etc/slow_cooker/slow_cooker.toml
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/slow_cooker
+
+[Install]
+WantedBy=multi-user.target
