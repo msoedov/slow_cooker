@@ -189,8 +189,10 @@ func (t *Trap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resp, goal := t.Lure.apply(t.respond(r, rule, agent, path, body), agent)
 	sent := int64(0)
 	defer func() {
+		held := time.Since(start)
+		t.Tracker.Done(id, resp.Status, sent, held, goal, ruleID, r.Method+" "+r.RequestURI)
 		slog.Info("request done", "agent", id, "ip", agent.IP, "rule", ruleID, "path", clip(r.RequestURI), "status", resp.Status,
-			"sent", sent, "held", time.Since(start).Round(time.Millisecond), "lure", goal)
+			"sent", sent, "held", held.Round(time.Millisecond), "lure", goal)
 	}()
 	t.send(w, r, &resp, &sent)
 }

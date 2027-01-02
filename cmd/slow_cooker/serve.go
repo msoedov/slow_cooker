@@ -150,6 +150,9 @@ func serve(ctx context.Context, c config.Config) error {
 }
 
 func logEvent(e agents.Event) {
+	if e.Kind == agents.RequestDone {
+		return // the trap already logs its own "request done" line with the same fields
+	}
 	slog.Info(e.Kind, "agent", e.Agent, "ip", e.IP, "client", e.Client, "rule", e.Rule, "detail", e.Detail)
 }
 

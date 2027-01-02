@@ -158,7 +158,7 @@ Served on the `control` address, which must stay private. Set `token` to require
 | `GET /api/v1/agents/{id}` | One client |
 | `POST /api/v1/agents/{id}/release` | Let a client out after a false alarm, with a grace window as long as `sticky` |
 | `GET /api/v1/events?agent={id}` | What a client did |
-| `GET /api/v1/stats` | Totals, including time wasted |
+| `GET /api/v1/stats` | Totals, including time wasted overall and by instruction goal |
 | `GET /metrics` | Prometheus plugin |
 
 Lists take `limit` and `starting_after`.
@@ -189,7 +189,7 @@ cp plugins/harness/ui.md ~/.claude/skills/slow-cooker-dashboard/SKILL.md
 
 ## Logs
 
-slow_cooker logs to stderr, one line per event, in color when stderr is a terminal. Set `NO_COLOR=1` for plain text. A trapped request gets two lines: `request` when it arrives, and `request done` with the status, bytes sent, time held and the kind of instruction it carried. SSH logins, commands and session ends, sent alerts, store errors and a full trap are logged too. Every line about an attacker has their `ip`: behind a proxy, the address the proxy reports, if the proxy is in `trusted_proxies`. Passwords are never logged, only user names.
+slow_cooker logs to stderr, one line per event, in color when stderr is a terminal. Set `NO_COLOR=1` for plain text. A trapped request gets two lines: `request` when it arrives, and `request done` with the status, bytes sent, time held and the kind of instruction it carried. The outcome is also stored as a `request_done` event with the status, bytes sent, held time and goal, and each agent and the stats keep held time per goal. SSH logins, commands and session ends, sent alerts, store errors and a full trap are logged too. Every line about an attacker has their `ip`: behind a proxy, the address the proxy reports, if the proxy is in `trusted_proxies`. Passwords are never logged, only user names.
 
 ## Footprint
 

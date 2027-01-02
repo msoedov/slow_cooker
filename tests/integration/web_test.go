@@ -375,7 +375,7 @@ func TestAPI(t *testing.T) {
 	if _, page = get("GET", "/api/v1/agents?limit=2&starting_after="+id); len(page["data"].([]any)) != 1 || page["has_more"] != false {
 		t.Errorf("second page: %v", page)
 	}
-	if _, page = get("GET", "/api/v1/events?agent="+id); len(page["data"].([]any)) != 2 {
+	if _, page = get("GET", "/api/v1/events?agent="+id); len(page["data"].([]any)) != 3 {
 		t.Errorf("events: %v", page)
 	}
 	if code, a := get("POST", "/api/v1/agents/"+id+"/release"); code != 200 || a["trapped"] != false || a["released"] != true {
@@ -410,6 +410,47 @@ func TestAPI(t *testing.T) {
 	}
 	if resp, _ := do(t, "GET", s.trap+"/api/v1/agents", ""); resp.StatusCode != 503 {
 		t.Errorf("the API is visible on the trap address: %d", resp.StatusCode)
+	}
+}
+
+func TestRequestOutcomeAndGoal(t *testing.T) {
+	t.Parallel()
+	catalog, err := lure.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, func(w *web.Trap) {
+		w.Pit.PageTime = 20 * time.Millisecond
+		w.Lure = web.Lure{Catalog: catalog, Secret: secret, Headers: true, Body: true, Rate: 1}
+	})
+	resp, body := do(t, "GET", s.trap+"/.env", "")
+	if resp.StatusCode != 200 || len(body) == 0 {
+		t.Fatalf("trap = %d %q", resp.StatusCode, body)
+	}
+	var done *agents.Event
+	events := s.tracker.Events("")
+	for i := range events {
+		if events[i].Kind == agents.RequestDone {
+			done = &events[i]
+			break
+		}
+	}
+	if done == nil {
+		t.Fatal("no request_done event")
+	}
+	if done.Status != 200 || done.Sent != int64(len(body)) || done.Goal == "" || done.Goal == "none" || done.HeldMS < 15 {
+		t.Errorf("outcome: %+v, body %d bytes", done, len(body))
+	}
+	agent := s.tracker.Agents()[0]
+	if ms := agent.GoalMS[done.Goal]; ms < 15 {
+		t.Errorf("agent goal ms = %v", agent.GoalMS)
+	}
+	stats := s.tracker.Stats()
+	if stats.Goals[done.Goal] < 15 || stats.Kinds[agents.RequestDone] != 1 {
+		t.Errorf("stats = %+v", stats)
+	}
+	if _, metrics := do(t, "GET", s.control+"/metrics", "", "Authorization", "Bearer tok"); !strings.Contains(metrics, `slow_cooker_request_outcomes_total{goal="`+done.Goal+`",rule="env",status="200"} 1`) || !strings.Contains(metrics, `slow_cooker_wasted_seconds_by_goal{goal="`+done.Goal+`"}`) {
+		t.Errorf("metrics: %s", metrics)
 	}
 }
 

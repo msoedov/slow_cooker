@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -27,12 +28,16 @@ func start(h plugins.Host) (plugins.Plugin, error) {
 	}
 	var mu sync.Mutex
 	counts := map[string]int64{}
+	outcomes := map[string]int64{}
 	return plugins.Plugin{
 		Route: route,
 		OnEvent: func(e agents.Event) {
 			mu.Lock()
 			defer mu.Unlock()
 			counts[fmt.Sprintf("kind=%q,rule=%q", e.Kind, e.Rule)]++
+			if e.Kind == agents.RequestDone {
+				outcomes[fmt.Sprintf("goal=%q,rule=%q,status=%q", e.Goal, e.Rule, strconv.Itoa(e.Status))]++
+			}
 		},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -41,6 +46,10 @@ func start(h plugins.Host) (plugins.Plugin, error) {
 			fmt.Fprintf(w, "# TYPE slow_cooker_held_connections gauge\nslow_cooker_held_connections %d\n", h.Held())
 			fmt.Fprintf(w, "# TYPE slow_cooker_hits_total counter\nslow_cooker_hits_total %d\n", s.Hits)
 			fmt.Fprintf(w, "# TYPE slow_cooker_wasted_seconds_total counter\nslow_cooker_wasted_seconds_total %.3f\n", float64(s.WastedMS)/1000)
+			fmt.Fprint(w, "# TYPE slow_cooker_wasted_seconds_by_goal counter\n")
+			for _, goal := range slices.Sorted(maps.Keys(s.Goals)) {
+				fmt.Fprintf(w, "slow_cooker_wasted_seconds_by_goal{goal=%q} %.3f\n", goal, float64(s.Goals[goal])/1000)
+			}
 			snap := metrics.Snapshot()
 			for _, m := range []struct{ key, name, kind string }{
 				{"alert_failed", "slow_cooker_alert_failed_total", "counter"},
@@ -58,6 +67,10 @@ func start(h plugins.Host) (plugins.Plugin, error) {
 			defer mu.Unlock()
 			for _, labels := range slices.Sorted(maps.Keys(counts)) {
 				fmt.Fprintf(w, "slow_cooker_events_total{%s} %d\n", labels, counts[labels])
+			}
+			fmt.Fprint(w, "# TYPE slow_cooker_request_outcomes_total counter\n")
+			for _, labels := range slices.Sorted(maps.Keys(outcomes)) {
+				fmt.Fprintf(w, "slow_cooker_request_outcomes_total{%s} %d\n", labels, outcomes[labels])
 			}
 		}),
 	}, nil

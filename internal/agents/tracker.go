@@ -22,21 +22,22 @@ const (
 )
 
 type Agent struct {
-	ID            string    `json:"id"`
-	IP            string    `json:"ip"`
-	Client        string    `json:"client"`
-	FirstSeen     time.Time `json:"first_seen"`
-	LastSeen      time.Time `json:"last_seen"`
-	TrappedUntil  time.Time `json:"trapped_until"`
-	Hits          int       `json:"hits"`
-	WastedMS      int64     `json:"wasted_ms"`
-	ReleasedUntil time.Time `json:"released_until,omitempty"`
-	Framework     string    `json:"framework,omitempty"`
-	Tool          string    `json:"tool,omitempty"`
-	LoginFails    int       `json:"login_fails"`
-	LoggedIn      bool      `json:"logged_in"`
-	LinkedTo      []string  `json:"linked_to,omitempty"`
-	Seen          []string  `json:"seen,omitempty"` // rules this agent has hit
+	ID            string           `json:"id"`
+	IP            string           `json:"ip"`
+	Client        string           `json:"client"`
+	FirstSeen     time.Time        `json:"first_seen"`
+	LastSeen      time.Time        `json:"last_seen"`
+	TrappedUntil  time.Time        `json:"trapped_until"`
+	Hits          int              `json:"hits"`
+	WastedMS      int64            `json:"wasted_ms"`
+	ReleasedUntil time.Time        `json:"released_until,omitempty"`
+	GoalMS        map[string]int64 `json:"goal_wasted_ms,omitempty"` // held time by lure goal
+	Framework     string           `json:"framework,omitempty"`
+	Tool          string           `json:"tool,omitempty"`
+	LoginFails    int              `json:"login_fails"`
+	LoggedIn      bool             `json:"logged_in"`
+	LinkedTo      []string         `json:"linked_to,omitempty"`
+	Seen          []string         `json:"seen,omitempty"` // rules this agent has hit
 }
 
 type Event struct {
@@ -48,22 +49,29 @@ type Event struct {
 	Time   time.Time `json:"time"`
 	Rule   string    `json:"rule,omitempty"`
 	Detail string    `json:"detail,omitempty"`
+	// Outcome of a request_done event.
+	Status int    `json:"status,omitempty"`
+	Sent   int64  `json:"sent,omitempty"`
+	HeldMS int64  `json:"held_ms,omitempty"`
+	Goal   string `json:"goal,omitempty"`
 }
 
 const (
-	Observed   = "observed"
-	Trapped    = "trapped"
-	Request    = "request"
-	Login      = "login"
-	Canary     = "canary_reused"
-	SSHLogin   = "ssh_login"
-	SSHCommand = "ssh_command"
+	Observed    = "observed"
+	Trapped     = "trapped"
+	Request     = "request"
+	RequestDone = "request_done"
+	Login       = "login"
+	Canary      = "canary_reused"
+	SSHLogin    = "ssh_login"
+	SSHCommand  = "ssh_command"
 )
 
 type Stats struct {
-	Agents   int   `json:"agents"`
-	Hits     int64 `json:"hits"`
-	WastedMS int64 `json:"wasted_ms"`
+	Agents   int              `json:"agents"`
+	Hits     int64            `json:"hits"`
+	WastedMS int64            `json:"wasted_ms"`
+	Goals    map[string]int64 `json:"wasted_ms_by_goal"`
 	// Counted since the server started, unlike the totals above.
 	Kinds map[string]int64 `json:"events_since_start"`
 	Rules map[string]int64 `json:"rules_since_start"`
@@ -94,6 +102,7 @@ type Tracker struct {
 	wasted    int64
 	kinds     map[string]int64
 	rules     map[string]int64
+	goals     map[string]int64
 	dirty     map[string]bool
 	pending   []Event
 	stop      chan struct{}
@@ -106,7 +115,7 @@ func New(secret []byte, store Store, canaries func(string) []string) (*Tracker, 
 	t := &Tracker{
 		secret: secret, store: store, canaries: canaries, OnEvent: func(Event) {},
 		agents: map[string]*Agent{}, dirty: map[string]bool{},
-		kinds: map[string]int64{}, rules: map[string]int64{},
+		kinds: map[string]int64{}, rules: map[string]int64{}, goals: map[string]int64{},
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	saved, events, err := store.Load()
@@ -117,6 +126,9 @@ func New(secret []byte, store Store, canaries func(string) []string) (*Tracker, 
 		t.add(&a)
 		t.hits += int64(a.Hits)
 		t.wasted += a.WastedMS
+		for goal, ms := range a.GoalMS {
+			t.goals[goal] += ms
+		}
 	}
 	t.events = events[max(0, len(events)-maxEvents):]
 	if w, ok := store.(interface {
@@ -281,6 +293,26 @@ func (t *Tracker) Waste(id string, d time.Duration) {
 	t.Update(id, func(a *Agent) { a.WastedMS += d.Milliseconds(); t.wasted += d.Milliseconds() })
 }
 
+// Done records how a trapped request ended and which instruction goal held it.
+func (t *Tracker) Done(id string, status int, sent int64, held time.Duration, goal, rule, detail string) {
+	if goal == "" {
+		goal = "none"
+	}
+	ms := held.Milliseconds()
+	a := t.Update(id, func(a *Agent) {
+		if goal == "none" {
+			return
+		}
+		if a.GoalMS == nil {
+			a.GoalMS = map[string]int64{}
+		}
+		a.GoalMS[goal] += ms
+		t.goals[goal] += ms
+	})
+	t.Record(Event{Kind: RequestDone, Agent: id, IP: a.IP, Client: a.Client, Rule: rule, Detail: detail,
+		Status: status, Sent: sent, HeldMS: ms, Goal: goal})
+}
+
 // IsCanary reports whether secret was made up by us, whoever it was leaked to.
 func (t *Tracker) IsCanary(secret string) bool {
 	_, ok := t.canary.Load(secret)
@@ -376,7 +408,7 @@ func (t *Tracker) Events(agent string) []Event {
 func (t *Tracker) Stats() Stats {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return Stats{len(t.agents), t.hits, t.wasted, maps.Clone(t.kinds), maps.Clone(t.rules)}
+	return Stats{len(t.agents), t.hits, t.wasted, maps.Clone(t.goals), maps.Clone(t.kinds), maps.Clone(t.rules)}
 }
 
 func (t *Tracker) flushLoop() {

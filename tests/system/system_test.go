@@ -352,7 +352,7 @@ func TestQueryCommands(t *testing.T) {
 		return v
 	}
 	stats := run("stats")
-	if stats["agents"] != 2.0 || stats["events_since_start"].(map[string]any)["request"] != 2.0 || stats["rules_since_start"].(map[string]any)["env"] != 2.0 {
+	if stats["agents"] != 2.0 || stats["events_since_start"].(map[string]any)["request"] != 2.0 || stats["events_since_start"].(map[string]any)["request_done"] != 2.0 || stats["rules_since_start"].(map[string]any)["env"] != 2.0 {
 		t.Errorf("stats: %v", stats)
 	}
 	page := run("agents", "-limit", "1")
@@ -363,7 +363,7 @@ func TestQueryCommands(t *testing.T) {
 	if page = run("agents", "-after", id); len(page["data"].([]any)) != 1 {
 		t.Errorf("agents after %s: %v", id, page)
 	}
-	if page = run("events", "-agent", id); len(page["data"].([]any)) != 2 {
+	if page = run("events", "-agent", id); len(page["data"].([]any)) != 3 {
 		t.Errorf("events: %v", page)
 	}
 	down := filepath.Join(t.TempDir(), "down.toml")
