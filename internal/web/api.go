@@ -2,6 +2,7 @@ package web
 
 import (
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -52,7 +53,31 @@ func Control(g *Guard, pit *tarpit.Pit, token string, extra map[string]http.Hand
 		writeJSON(w, http.StatusOK, viewAgent(a))
 	})
 	api.HandleFunc("GET /api/v1/events", func(w http.ResponseWriter, r *http.Request) {
-		list(w, r, g.Tracker.Events(r.URL.Query().Get("agent")), func(e agents.Event) string { return e.ID }, func(e agents.Event) any { return eventView{"event", e} })
+		q := r.URL.Query()
+		since, err := parseTime(q.Get("since"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, "since: "+err.Error())
+			return
+		}
+		until, err := parseTime(q.Get("until"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, "until: "+err.Error())
+			return
+		}
+		if !since.IsZero() && !until.IsZero() && since.After(until) {
+			fail(w, http.StatusBadRequest, "since must not be after until")
+			return
+		}
+		events := g.Tracker.EventsBetween(q.Get("agent"), since, until)
+		list(w, r, events, func(e agents.Event) string { return e.ID }, func(e agents.Event) any { return eventView{"event", e} })
+	})
+	api.HandleFunc("GET /api/v1/ips", func(w http.ResponseWriter, r *http.Request) {
+		list(w, r, g.Tracker.IPGroups(), func(v agents.IPGroup) string { return v.IP }, func(v agents.IPGroup) any {
+			return struct {
+				Object string `json:"object"`
+				agents.IPGroup
+			}{"ip_group", v}
+		})
 	})
 	api.HandleFunc("GET /api/v1/stats", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, struct {
@@ -95,6 +120,17 @@ func Control(g *Guard, pit *tarpit.Pit, token string, extra map[string]http.Hand
 
 func fail(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]any{"error": map[string]any{"message": message}})
+}
+
+func parseTime(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	tm, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, errors.New("time must be RFC3339, such as 2026-01-01T12:00:00Z")
+	}
+	return tm, nil
 }
 
 // list pages the way Stripe does: limit plus starting_after.

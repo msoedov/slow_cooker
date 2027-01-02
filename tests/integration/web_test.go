@@ -297,6 +297,70 @@ func TestDownloadIsSlowAndResumes(t *testing.T) {
 	}
 }
 
+func TestEventsWindowAndIPGroups(t *testing.T) {
+	t.Parallel()
+	s := start(t, nil)
+	for _, c := range []struct{ ua, ip string }{
+		{"ip-a", "127.0.0.1"},
+		{"ip-b", "127.0.0.1"},
+		{"ip-c", "5.5.5.5"},
+	} {
+		do(t, "GET", s.trap+"/.env", "", "User-Agent", c.ua, "X-Forwarded-For", c.ip)
+	}
+	get := func(path string) (int, map[string]any) {
+		t.Helper()
+		resp, body := do(t, "GET", s.control+path, "", "Authorization", "Bearer tok")
+		var v map[string]any
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatalf("%s: %v in %q", path, err, body)
+		}
+		return resp.StatusCode, v
+	}
+	code, page := get("/api/v1/ips?limit=10")
+	groups := map[string]map[string]any{}
+	for _, v := range page["data"].([]any) {
+		g := v.(map[string]any)
+		groups[g["ip"].(string)] = g
+	}
+	if code != 200 || len(groups) != 2 || groups["127.0.0.1"]["agents"] != 2.0 || len(groups["127.0.0.1"]["agent_ids"].([]any)) != 2 || groups["5.5.5.5"]["agents"] != 1.0 || groups["127.0.0.1"]["object"] != "ip_group" {
+		t.Errorf("ips: %d %v", code, page)
+	}
+	var id string
+	for _, a := range s.tracker.Agents() {
+		if a.Client == "ip-a" {
+			id = a.ID
+		}
+	}
+	total := len(s.tracker.Events(id))
+	if total == 0 {
+		t.Fatal("no events recorded")
+	}
+	now := time.Now().UTC()
+	since := now.Add(-time.Hour).Format(time.RFC3339Nano)
+	until := now.Add(time.Hour).Format(time.RFC3339Nano)
+	for _, c := range []struct {
+		query string
+		want  int
+		code  int
+	}{
+		{"", total, 200},
+		{"&since=" + since + "&until=" + until, total, 200},
+		{"&since=" + now.Add(time.Hour).Format(time.RFC3339Nano), 0, 200},
+		{"&until=" + now.Add(-time.Hour).Format(time.RFC3339Nano), 0, 200},
+		{"&since=bad", 0, 400},
+		{"&since=2026-01-02T00:00:00Z&until=2026-01-01T00:00:00Z", 0, 400},
+	} {
+		code, page := get("/api/v1/events?agent=" + id + c.query)
+		if code != c.code {
+			t.Errorf("%q: code = %d, want %d", c.query, code, c.code)
+			continue
+		}
+		if c.code == 200 && len(page["data"].([]any)) != c.want {
+			t.Errorf("%q: %d events, want %d", c.query, len(page["data"].([]any)), c.want)
+		}
+	}
+}
+
 func TestTetrisStreams(t *testing.T) {
 	t.Parallel()
 	s := start(t, func(trap *web.Trap) { trap.Pit.PageTime = 3 * time.Second })

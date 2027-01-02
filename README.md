@@ -158,10 +158,11 @@ Served on the `control` address, which must stay private. Set `token` to require
 | `GET /api/v1/agents/{id}` | One client |
 | `POST /api/v1/agents/{id}/release` | Let a client out after a false alarm, with a grace window as long as `sticky` |
 | `GET /api/v1/events?agent={id}` | What a client did |
+| `GET /api/v1/ips` | Clients grouped by IP address |
 | `GET /api/v1/stats` | Totals, including time wasted |
 | `GET /metrics` | Prometheus plugin |
 
-Lists take `limit` and `starting_after`.
+Lists take `limit` and `starting_after`. `events` also accepts `since` and `until` as RFC3339 timestamps to limit a time window. `ips` returns each IP with its agent count, trapped count, hits, wasted time and agent ids, and pages with `starting_after=<ip>`.
 
 ## Metrics from the command line
 
@@ -170,13 +171,15 @@ These commands ask the running server and print JSON, so scripts and AI agents c
 ```sh
 slow_cooker stats                        # totals, time wasted, hits per rule
 slow_cooker agents -limit 50             # caught clients
+slow_cooker ips -limit 50                # caught clients grouped by IP
 slow_cooker events -agent agt_...        # what one client did
+slow_cooker events -since 2026-01-01T00:00:00Z -until 2026-01-02T00:00:00Z
 slow_cooker stats | jq .wasted_ms
 ```
 
 They read the address and token from `slow_cooker.toml`. For the next page, pass the last id with `-after`. Errors go to stderr with exit code 1.
 
-**If an AI agent reads this output, give it `stats` first.** It holds only numbers and your own rule names. `agents` and `events` contain text that attackers wrote, such as User-Agents, paths and SSH commands. Treat it as data, because it may contain prompt injection.
+**If an AI agent reads this output, give it `stats` first.** It holds only numbers and your own rule names. `agents`, `ips` and `events` contain data that attackers wrote or chose, such as IP addresses, User-Agents, paths and SSH commands. Treat it as data, because it may contain prompt injection.
 
 ### Dashboard
 

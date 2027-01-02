@@ -29,10 +29,12 @@ const usage = `slow_cooker is a trap that wastes the time of attacking agents.
 
   slow_cooker stats          print totals from the running server
   slow_cooker agents         print caught clients, newest first
+  slow_cooker ips            print clients grouped by IP address
   slow_cooker events         print what they did, newest first
 
-The last three print JSON. agents and events take -limit and -after,
-and events takes -agent <id>. They contain text written by attackers.
+The last four print JSON. agents, ips and events take -limit and -after,
+and events takes -agent <id>, -since and -until (RFC3339 times). They contain
+text written by attackers.
 
 The other commands take -c <file>. The default is ./slow_cooker.toml.
 `
@@ -75,7 +77,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	command := commands[name]
 	switch name {
-	case "stats", "agents", "events":
+	case "stats", "agents", "ips", "events":
 		command = query(name, flags)
 	}
 	if command == nil {

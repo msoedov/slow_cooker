@@ -362,13 +362,62 @@ func (t *Tracker) Agent(id string) (Agent, bool) {
 
 // Events returns the newest first, optionally for one agent.
 func (t *Tracker) Events(agent string) []Event {
+	return t.EventsBetween(agent, time.Time{}, time.Time{})
+}
+
+// EventsBetween returns events newest first, optionally for one agent and inside
+// [since, until]. A zero bound is open.
+func (t *Tracker) EventsBetween(agent string, since, until time.Time) []Event {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	out := []Event{}
 	for _, e := range slices.Backward(t.events) {
-		if agent == "" || e.Agent == agent {
-			out = append(out, e)
+		if agent != "" && e.Agent != agent {
+			continue
 		}
+		if !since.IsZero() && e.Time.Before(since) {
+			continue
+		}
+		if !until.IsZero() && e.Time.After(until) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// IPGroup sums the agents that share one client address.
+type IPGroup struct {
+	IP       string    `json:"ip"`
+	Agents   int       `json:"agents"`
+	Trapped  int       `json:"trapped"`
+	Hits     int64     `json:"hits"`
+	WastedMS int64     `json:"wasted_ms"`
+	LastSeen time.Time `json:"last_seen"`
+	AgentIDs []string  `json:"agent_ids"`
+}
+
+// IPGroups groups agents by IP, newest group first.
+func (t *Tracker) IPGroups() []IPGroup {
+	all := t.Agents() // sorted by LastSeen, newest first
+	now := time.Now()
+	index := map[string]int{}
+	out := []IPGroup{}
+	for _, a := range all {
+		i, ok := index[a.IP]
+		if !ok {
+			i = len(out)
+			index[a.IP] = i
+			out = append(out, IPGroup{IP: a.IP, LastSeen: a.LastSeen})
+		}
+		g := &out[i]
+		g.Agents++
+		if now.Before(a.TrappedUntil) {
+			g.Trapped++
+		}
+		g.Hits += int64(a.Hits)
+		g.WastedMS += a.WastedMS
+		g.AgentIDs = append(g.AgentIDs, a.ID)
 	}
 	return out
 }

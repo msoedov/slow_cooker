@@ -23,12 +23,18 @@ func query(name string, flags *flag.FlagSet) func(config.Config) error {
 	param := func(flagName, key, help string) {
 		flags.Func(flagName, help, func(v string) error { params.Set(key, v); return nil })
 	}
-	if name != "stats" {
+	if name != "stats" && name != "ips" {
 		param("limit", "limit", "how many to return, 1 to 100 (default 20)")
 		param("after", "starting_after", "continue after this id")
 	}
+	if name == "ips" {
+		param("limit", "limit", "how many to return, 1 to 100 (default 20)")
+		param("after", "starting_after", "continue after this IP")
+	}
 	if name == "events" {
 		param("agent", "agent", "only events of this agent id")
+		param("since", "since", "only events at or after this RFC3339 time")
+		param("until", "until", "only events at or before this RFC3339 time")
 	}
 	return func(c config.Config) error {
 		host, port, err := net.SplitHostPort(c.Control)

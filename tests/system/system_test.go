@@ -366,6 +366,9 @@ func TestQueryCommands(t *testing.T) {
 	if page = run("events", "-agent", id); len(page["data"].([]any)) != 2 {
 		t.Errorf("events: %v", page)
 	}
+	if ips := run("ips"); len(ips["data"].([]any)) != 1 || ips["data"].([]any)[0].(map[string]any)["agents"] != 2.0 {
+		t.Errorf("ips: %v", ips)
+	}
 	down := filepath.Join(t.TempDir(), "down.toml")
 	if err := os.WriteFile(down, []byte("control = \"127.0.0.1:1\"\n"), 0o600); err != nil {
 		t.Fatal(err)
