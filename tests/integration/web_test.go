@@ -320,6 +320,37 @@ func TestTetrisStreams(t *testing.T) {
 	}
 }
 
+func TestForwardedForChain(t *testing.T) {
+	t.Parallel()
+	s := start(t, nil)
+	for i, c := range []struct{ forwarded, ip string }{
+		{"1.2.3.4", "1.2.3.4"},
+		{"9.9.9.9, 1.2.3.4, 127.0.0.1", "1.2.3.4"}, // spoofed left entries and our proxy hop are ignored
+		{"1.2.3.4, 127.0.0.1", "1.2.3.4"},
+		{"1.2.3.4, junk", "127.0.0.1"}, // a bad hop stops at the proxy we trust
+		{"", "127.0.0.1"},
+	} {
+		ua := fmt.Sprintf("chain-%d", i)
+		headers := []string{"User-Agent", ua}
+		if c.forwarded != "" {
+			headers = append(headers, "X-Forwarded-For", c.forwarded)
+		}
+		do(t, "GET", s.trap+"/.env", "", headers...)
+		found := false
+		for _, a := range s.tracker.Agents() {
+			if a.Client == ua {
+				found = true
+				if a.IP != c.ip {
+					t.Errorf("%q: ip = %q, want %q", c.forwarded, a.IP, c.ip)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%q: no agent recorded", c.forwarded)
+		}
+	}
+}
+
 func TestLimits(t *testing.T) {
 	t.Parallel()
 	full := start(t, func(w *web.Trap) { w.Pit.Limit = 0 })

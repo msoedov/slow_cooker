@@ -2,10 +2,71 @@ package unit
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/msoedov/slow_cooker/internal/rules"
 )
+
+func FuzzClean(f *testing.F) {
+	for _, s := range []string{"/", "/.env", "/%2eenv", "/a/../b", "//", "/a?x=1", "/%zz", "/a%2f..%2f.env", "////", ""} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, uri string) {
+		got := rules.Clean(uri)
+		if !strings.HasPrefix(got, "/") || got != strings.ToLower(got) || strings.Contains(got, "?") {
+			t.Fatalf("Clean(%q) = %q", uri, got)
+		}
+		if again := rules.Clean(got); again != got {
+			t.Fatalf("Clean is not idempotent: %q -> %q -> %q", uri, got, again)
+		}
+	})
+}
+
+func FuzzGlob(f *testing.F) {
+	for _, p := range []string{"*", "/admin", "/a/*", "*.php", "*.env*", "*bot*", ""} {
+		f.Add(p, "/a/b.php")
+		f.Add(p, p)
+	}
+	f.Fuzz(func(t *testing.T, pattern, s string) {
+		got := rules.Glob(pattern, s)
+		if pattern == s && !got {
+			t.Fatalf("Glob(%q, %q) = false for identical values", pattern, s)
+		}
+		// Adding edge stars can only widen a match, never lose one.
+		if got && pattern != "" {
+			if !rules.Glob("*"+pattern+"*", s) {
+				t.Fatalf("Glob(*%s*, %q) lost a match", pattern, s)
+			}
+		}
+	})
+}
+
+func TestGlobShapes(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		pattern, s string
+		want       bool
+	}{
+		{"*", "anything", true},
+		{"/admin", "/admin", true},
+		{"/admin", "/admin/", false},
+		{"/admin/*", "/admin/x", true},
+		{"/admin/*", "/administrator", false},
+		{"*.php", "/index.php", true},
+		{"*.php", "/index.php5", false},
+		{"*.env*", "/foo.env.bak", true},
+		{"*.env*", "/foo.env", true},
+		{"/a*b", "/axb", false}, // an inner star is literal, not a wildcard
+		{"/a*b", "/a*b", true},
+		{"", "", true},
+		{"", "x", false},
+	} {
+		if got := rules.Glob(c.pattern, c.s); got != c.want {
+			t.Errorf("Glob(%q, %q) = %v, want %v", c.pattern, c.s, got, c.want)
+		}
+	}
+}
 
 func TestMatch(t *testing.T) {
 	t.Parallel()
