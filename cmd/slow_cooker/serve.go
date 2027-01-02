@@ -156,11 +156,11 @@ func logEvent(e agents.Event) {
 func openStore(c config.Config) (agents.Store, error) {
 	switch c.Store.Type {
 	case "redis":
-		return agents.NewRedis(c.Store.URL)
+		return agents.NewRedisWithRetention(c.Store.URL, c.Store.Retention)
 	case "memory":
 		return agents.Memory{}, nil
 	}
-	return agents.File{Dir: c.DataDir}, nil
+	return agents.File{Dir: c.DataDir, Retention: c.Store.Retention}, nil
 }
 
 // loadSecret keeps agent ids and fake passwords the same across restarts.

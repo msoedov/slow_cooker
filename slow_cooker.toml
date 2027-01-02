@@ -51,6 +51,7 @@ max_sessions = 100
 [store]
 type = "file" # memory, file or redis
 # url = "redis://127.0.0.1:6379/0"
+retention = "720h" # agents and events older than this are deleted
 
 # Your own bait. Custom rules win over the built-in ones.
 # [[rule]]

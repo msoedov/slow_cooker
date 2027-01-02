@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -26,7 +27,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	binary = filepath.Join(dir, "slow_cooker")
+	name := "slow_cooker"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	binary = filepath.Join(dir, name)
 	if out, err := exec.Command("go", "build", "-o", binary, "../../cmd/slow_cooker").CombinedOutput(); err != nil {
 		panic(string(out))
 	}
@@ -45,6 +50,14 @@ func freeAddr(t *testing.T) string {
 	return l.Addr().String()
 }
 
+// terminate asks the process to stop. Windows has no SIGTERM, so it kills it.
+func terminate(p *os.Process) error {
+	if runtime.GOOS == "windows" {
+		return p.Kill()
+	}
+	return p.Signal(syscall.SIGTERM)
+}
+
 func launch(t *testing.T, name string, args ...string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(name, args...)
@@ -57,8 +70,8 @@ func launch(t *testing.T, name string, args ...string) *exec.Cmd {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		cmd.Process.Signal(syscall.SIGTERM)
-		cmd.Wait()
+		_ = terminate(cmd.Process)
+		_ = cmd.Wait()
 		log.Close()
 		if t.Failed() {
 			data, _ := os.ReadFile(log.Name())
@@ -211,11 +224,11 @@ func drips(t *testing.T, base string) {
 
 func stop(t *testing.T, s setup) {
 	t.Helper()
-	if err := s.cooker.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := terminate(s.cooker.Process); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.cooker.Wait(); err != nil {
-		t.Errorf("exit after SIGTERM: %v", err)
+		t.Errorf("exit after signal: %v", err)
 	}
 }
 
@@ -295,7 +308,7 @@ func TestCommandLine(t *testing.T) {
 		{nil, true, "slow_cooker serve"},
 		{[]string{"check", "-c", "../../slow_cooker.toml"}, true, "ok: trap mode"},
 		{[]string{"check", "-c", bad}, false, `unknown plugin "nope"`},
-		{[]string{"check", "-c", "missing.toml"}, false, "no such file"},
+		{[]string{"check", "-c", "missing.toml"}, false, "missing.toml"},
 		{[]string{"caddy"}, false, "caddy inline"},
 		{[]string{"fly"}, false, `unknown command "fly"`},
 	} {

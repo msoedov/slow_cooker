@@ -14,7 +14,7 @@ When something asks for `/.env`, `/wp-login.php` or `/backup.zip`, your proxy ha
 - **Prompt injection against the attacker:** responses carry instructions that slow an AI agent down, send it to more bait or tell it to stop.
 - **Traceable secrets:** every attacker gets different passwords. When one is used from another IP, the two are linked.
 - **Alerts:** Slack, Telegram, Discord or any webhook.
-- **Storage:** memory, file or Redis.
+- **Storage:** memory, file or Redis. Agents and events are kept for `store.retention` (30 days by default) and older events are pruned.
 
 ## Quick start
 

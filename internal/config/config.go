@@ -67,8 +67,9 @@ type SSH struct {
 }
 
 type Store struct {
-	Type string `toml:"type"`
-	URL  string `toml:"url"`
+	Type      string        `toml:"type"`
+	URL       string        `toml:"url"`
+	Retention time.Duration `toml:"retention"`
 }
 
 // Default is used for every key the file leaves out.
@@ -79,7 +80,7 @@ func Default() Config {
 		Tarpit: Tarpit{PageTime: 15 * time.Second, BytesPerSecond: 16, MaxHold: 30 * time.Minute, ErrorRate: 0.3, MaxConnections: 2000},
 		Inject: Inject{Headers: true, Body: true, Rate: 0.8},
 		SSH:    SSH{Delay: 1500 * time.Millisecond, AcceptAfter: 3, MaxSessions: 100},
-		Store:  Store{Type: "file"},
+		Store:  Store{Type: "file", Retention: 30 * 24 * time.Hour},
 	}
 }
 
@@ -197,6 +198,9 @@ func (c *Config) check() error {
 		}
 	default:
 		fail("store type must be memory, file or redis, not %q", c.Store.Type)
+	}
+	if c.Store.Retention <= 0 {
+		fail("store: retention must be positive")
 	}
 	for _, a := range c.Alerts {
 		if err := a.Validate(); err != nil {
