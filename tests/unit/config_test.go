@@ -1,6 +1,8 @@
 package unit
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,31 +23,34 @@ func write(t *testing.T, text string) string {
 func TestConfigErrors(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]string{
-		`mod = "trap"`:                                   `unknown key "mod"`,
-		`mode = "block"`:                                 "mode must be trap or observe",
-		`control = ":8667"`:                              "token is required",
-		`token = "${NOT_SET_ANYWHERE}"`:                  "NOT_SET_ANYWHERE is not set",
-		"[tarpit]\nbytes_per_second = 0":                 "bytes_per_second",
-		"[tarpit]\nerror_rate = 2.0":                     "error_rate",
-		"[inject]\nrate = 1.5":                           "inject: rate",
-		"[inject]\ncatalog = [\"no.csv\"]":               "no.csv",
-		"[store]\ntype = \"sql\"":                        "store type",
-		"[store]\ntype = \"redis\"":                      "redis store needs url",
-		`listen = "nope"`:                                "listen",
-		`control = "127.0.0.1:99999"`:                    "control",
-		"[ssh]\nlisten = \"nope\"":                       "ssh.listen",
-		"[ssh]\nadvertise = \"host\"":                    "ssh.advertise",
-		"[ssh]\naccept_after = -1":                       "accept_after",
-		"[[alert]]\ntype = \"slack\"":                    "slack alert needs url",
-		"[[alert]]\ntype = \"discord\"":                  "discord alert needs url",
-		"[[alert]]\ntype = \"fax\"":                      "unknown alert type",
-		"[[rule]]\nid=\"a\"\npath=[\"/a\"]":              "unknown bait",
-		"[[rule]]\nid=\"a\"\npath=[\"/a\"]\nfile=\"no\"": "no such file",
-		`trusted_proxies = ["x"]`:                        "trusted_proxies",
+		`mod = "trap"`:                      `unknown key "mod"`,
+		`mode = "block"`:                    "mode must be trap or observe",
+		`control = ":8667"`:                 "token is required",
+		`token = "${NOT_SET_ANYWHERE}"`:     "NOT_SET_ANYWHERE is not set",
+		"[tarpit]\nbytes_per_second = 0":    "bytes_per_second",
+		"[tarpit]\nerror_rate = 2.0":        "error_rate",
+		"[inject]\nrate = 1.5":              "inject: rate",
+		"[inject]\ncatalog = [\"no.csv\"]":  "no.csv",
+		"[store]\ntype = \"sql\"":           "store type",
+		"[store]\ntype = \"redis\"":         "redis store needs url",
+		`listen = "nope"`:                   "listen",
+		`control = "127.0.0.1:99999"`:       "control",
+		"[ssh]\nlisten = \"nope\"":          "ssh.listen",
+		"[ssh]\nadvertise = \"host\"":       "ssh.advertise",
+		"[ssh]\naccept_after = -1":          "accept_after",
+		"[[alert]]\ntype = \"slack\"":       "slack alert needs url",
+		"[[alert]]\ntype = \"discord\"":     "discord alert needs url",
+		"[[alert]]\ntype = \"fax\"":         "unknown alert type",
+		"[[rule]]\nid=\"a\"\npath=[\"/a\"]": "unknown bait",
+		`trusted_proxies = ["x"]`:           "trusted_proxies",
 	} {
 		if _, err := config.Load(write(t, text)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", text, err, want)
 		}
+	}
+	// The message for a missing file is OS-specific; check the wrapped error instead.
+	if _, err := config.Load(write(t, "[[rule]]\nid=\"a\"\npath=[\"/a\"]\nfile=\"no\"")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing rule file: got %v, want fs.ErrNotExist", err)
 	}
 }
 
